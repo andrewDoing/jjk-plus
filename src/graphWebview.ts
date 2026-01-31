@@ -2,11 +2,14 @@ import * as vscode from "vscode";
 import * as fs from "node:fs";
 import type { JJRepository } from "./repository";
 import path from "node:path";
+import { logger } from "./logger";
 
 type Message = {
   command: string;
-  changeId: string;
-  selectedNodes: string[];
+  changeId?: string;
+  selectedNodes?: string[];
+  message?: string;
+  stack?: string;
 };
 
 export class ChangeNode {
@@ -16,6 +19,7 @@ export class ChangeNode {
   contextValue: string;
   parentChangeIds?: string[];
   branchType?: string;
+  bookmarks?: string[];
   constructor(
     label: string,
     description: string,
@@ -23,6 +27,7 @@ export class ChangeNode {
     contextValue: string,
     parentChangeIds?: string[],
     branchType?: string,
+    bookmarks?: string[],
   ) {
     this.label = label;
     this.description = description;
@@ -30,6 +35,7 @@ export class ChangeNode {
     this.contextValue = contextValue;
     this.parentChangeIds = parentChangeIds;
     this.branchType = branchType;
+    this.bookmarks = bookmarks;
   }
 }
 
@@ -65,47 +71,93 @@ export class JJGraphWebview implements vscode.WebviewViewProvider {
     this.panel = webviewView;
     this.panel.title = `Source Control Graph (${path.basename(this.repository.repositoryRoot)})`;
 
+    logger.debug(
+      `JJGraphWebview: resolveWebviewView start for ${this.repository.repositoryRoot}`,
+    );
+
     webviewView.webview.options = {
       enableScripts: true,
       localResourceRoots: [this.extensionUri],
     };
 
-    webviewView.webview.html = this.getWebviewContent(webviewView.webview);
+    try {
+      webviewView.webview.html = this.getWebviewContent(webviewView.webview);
+      logger.debug("JJGraphWebview: webview HTML set");
+    } catch (error: unknown) {
+      logger.error(
+        `JJGraphWebview: failed to set webview HTML: ${error as string}`,
+      );
+      throw error;
+    }
 
-    await new Promise<void>((resolve) => {
+    await new Promise<void>((resolve, reject) => {
       const messageListener = webviewView.webview.onDidReceiveMessage(
         (message: Message) => {
           if (message.command === "webviewReady") {
+            logger.debug("JJGraphWebview: webviewReady received");
             messageListener.dispose();
             resolve();
           }
+          if (message.command === "webviewError") {
+            const details = message.stack
+              ? `${message.message}\n${message.stack}`
+              : message.message;
+            logger.error(`JJGraphWebview: webview error: ${details}`);
+          }
         },
       );
+      webviewView.onDidDispose(() => {
+        messageListener.dispose();
+        reject(new Error("JJGraphWebview: disposed before ready"));
+      });
     });
 
     webviewView.webview.onDidReceiveMessage(async (message: Message) => {
       switch (message.command) {
         case "editChange":
           try {
+            if (!message.changeId) {
+              logger.warn("JJGraphWebview: editChange missing changeId");
+              return;
+            }
             await this.repository.editRetryImmutable(message.changeId);
           } catch (error: unknown) {
             vscode.window.showErrorMessage(
               `Failed to switch to change: ${error as string}`,
             );
+            logger.error(
+              `JJGraphWebview: editChange failed: ${error as string}`,
+            );
           }
           break;
         case "selectChange":
-          this.selectedNodes = new Set(message.selectedNodes);
+          this.selectedNodes = new Set(message.selectedNodes ?? []);
           vscode.commands.executeCommand(
             "setContext",
             "jjGraphView.nodesSelected",
-            message.selectedNodes.length,
+            message.selectedNodes?.length ?? 0,
           );
+          break;
+        case "webviewError":
+          logger.error(
+            `JJGraphWebview: webview error: ${message.message ?? "unknown"}`,
+          );
+          if (message.stack) {
+            logger.error(`JJGraphWebview: webview stack: ${message.stack}`);
+          }
           break;
       }
     });
 
-    await this.refresh();
+    try {
+      await this.refresh();
+      logger.debug("JJGraphWebview: initial refresh complete");
+    } catch (error: unknown) {
+      logger.error(
+        `JJGraphWebview: initial refresh failed: ${error as string}`,
+      );
+      throw error;
+    }
   }
 
   public async setSelectedRepository(repo: JJRepository) {
@@ -124,11 +176,107 @@ export class JJGraphWebview implements vscode.WebviewViewProvider {
       return;
     }
 
-    let changes = parseJJLog(await this.repository.log());
-    changes = await this.getChangeNodesWithParents(changes);
+    logger.debug("JJGraphWebview: refresh start");
 
-    const status = await this.repository.getStatus(true);
-    const workingCopyId = status.workingCopy.changeId;
+    const graphLogTemplate = `
+      concat(
+        change_id.short(),
+        " ",
+        author.email(),
+        " ",
+        author.timestamp().format("%Y-%m-%d %H:%M:%S"),
+        " bookmarks:",
+        bookmarks
+          .map(|b| if(b.remote(), b.name() ++ "@" ++ b.remote(), b.name()))
+          .join(","),
+        " ",
+        commit_id.short(),
+        "\n",
+        description.first_line(),
+        "\n"
+      )
+    `.trim();
+
+    const graphLogTemplateLocalBookmarks = `
+      concat(
+        change_id.short(),
+        " ",
+        author.email(),
+        " ",
+        author.timestamp().format("%Y-%m-%d %H:%M:%S"),
+        " bookmarks:",
+        local_bookmarks.map(|b| b.name()).join(","),
+        " ",
+        commit_id.short(),
+        "\n",
+        description.first_line(),
+        "\n"
+      )
+    `.trim();
+
+    const graphLogTemplateNoBookmarks = `
+      concat(
+        change_id.short(),
+        " ",
+        author.email(),
+        " ",
+        author.timestamp().format("%Y-%m-%d %H:%M:%S"),
+        " ",
+        commit_id.short(),
+        "\n",
+        description.first_line(),
+        "\n"
+      )
+    `.trim();
+
+    let changes: ChangeNode[] = [];
+    let workingCopyId = "";
+    try {
+      let logOutput: string;
+      try {
+        logOutput = await this.repository.log("::", graphLogTemplate);
+      } catch (error: unknown) {
+        const message = String(error);
+        if (message.includes("bookmarks")) {
+          logger.warn(
+            "JJGraphWebview: JJ template bookmarks unsupported; retrying with local_bookmarks",
+          );
+          try {
+            logOutput = await this.repository.log(
+              "::",
+              graphLogTemplateLocalBookmarks,
+            );
+          } catch (localError: unknown) {
+            const localMessage = String(localError);
+            if (localMessage.includes("local_bookmarks")) {
+              logger.warn(
+                "JJGraphWebview: JJ template local_bookmarks unsupported; retrying without bookmarks",
+              );
+              logOutput = await this.repository.log(
+                "::",
+                graphLogTemplateNoBookmarks,
+              );
+            } else {
+              throw localError;
+            }
+          }
+        } else {
+          throw error;
+        }
+      }
+
+      changes = parseJJLog(logOutput);
+      changes = await this.getChangeNodesWithParents(changes);
+
+      const status = await this.repository.getStatus(true);
+      workingCopyId = status.workingCopy.changeId;
+    } catch (error: unknown) {
+      logger.error(`JJGraphWebview: refresh failed: ${error as string}`);
+      vscode.window.showErrorMessage(
+        `Failed to refresh graph: ${error as string}`,
+      );
+      return;
+    }
 
     this.selectedNodes.clear();
     this.panel.webview.postMessage({
@@ -137,6 +285,7 @@ export class JJGraphWebview implements vscode.WebviewViewProvider {
       workingCopyId,
       preserveScroll: true,
     });
+    logger.debug("JJGraphWebview: refresh complete");
   }
 
   private getWebviewContent(webview: vscode.Webview) {
@@ -169,6 +318,11 @@ export class JJGraphWebview implements vscode.WebviewViewProvider {
       "webview",
       "graph.html",
     );
+    if (!fs.existsSync(htmlPath.fsPath)) {
+      logger.error(
+        `JJGraphWebview: missing webview HTML at ${htmlPath.fsPath}`,
+      );
+    }
     let html = fs.readFileSync(htmlPath.fsPath, "utf8");
 
     // Replace placeholders in the HTML
@@ -249,7 +403,9 @@ export class JJGraphWebview implements vscode.WebviewViewProvider {
         nodeA.label === nodeB.label &&
         nodeA.tooltip === nodeB.tooltip &&
         nodeA.description === nodeB.description &&
-        nodeA.contextValue === nodeB.contextValue
+        nodeA.contextValue === nodeB.contextValue &&
+        JSON.stringify(nodeA.bookmarks ?? []) ===
+          JSON.stringify(nodeB.bookmarks ?? [])
       );
     });
   }
@@ -269,6 +425,10 @@ export function parseJJLog(output: string): ChangeNode[] {
     const oddLine = lines[i];
     let evenLine = lines[i + 1] || "";
 
+    if (!oddLine?.trim() && !evenLine.trim()) {
+      continue;
+    }
+
     let changeId = "";
     if (i % 2 === 0) {
       // Check if the line is odd-numbered (0-based index, so 0, 2, 4... are odd lines)
@@ -276,6 +436,10 @@ export function parseJJLog(output: string): ChangeNode[] {
       if (match) {
         changeId = match[1];
       }
+    }
+
+    if (!changeId) {
+      continue;
     }
 
     // Match the first alphanumeric character or opening parenthesis and everything after it
@@ -295,6 +459,10 @@ export function parseJJLog(output: string): ChangeNode[] {
     );
     const symbolsMatch = oddLine.match(/^[^a-zA-Z0-9(]+/);
     const commitIdMatch = oddLine.match(/([a-zA-Z0-9]{8})$/);
+    const bookmarksMatch = oddLine.match(/bookmarks:([^\s]*)/);
+    const bookmarks = bookmarksMatch?.[1]
+      ? bookmarksMatch[1].split(",").filter(Boolean)
+      : [];
 
     // Add this: Find first occurrence of @, ○, or ◆
     const branchTypeMatch = symbolsMatch
@@ -312,6 +480,7 @@ export function parseJJLog(output: string): ChangeNode[] {
         changeId,
         undefined,
         branchType,
+        bookmarks,
       ),
     );
   }

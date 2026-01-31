@@ -105,6 +105,39 @@ body {
     word-wrap: break-word;
 }
 
+.bookmark-suffix {
+    font-size: 0.9em;
+    opacity: 0.8;
+    margin-left: 4px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.bookmark-pill {
+    display: inline-flex;
+    align-items: center;
+    border-radius: 3px;
+    padding: 0 4px;
+    line-height: 1.3;
+    font-size: 0.9em;
+    font-weight: 500;
+}
+
+.bookmark-pill.bookmark-local {
+    background-color: var(--vscode-charts-blue);
+    color: var(--vscode-button-foreground);
+}
+
+.bookmark-pill.bookmark-remote {
+    background-color: var(--vscode-charts-purple);
+    color: var(--vscode-button-foreground);
+}
+
+.bookmark-separator {
+    opacity: 0.6;
+}
+
 .description {
     line-height: 1.2;
     font-size: 0.9em;
@@ -157,6 +190,33 @@ body {
 
 .node-circle .diamond-path {
     fill: var(--vscode-charts-blue);
+}
+
+.node-circle.branch-at circle,
+.node-circle.branch-at .diamond-path {
+    fill: var(--vscode-charts-yellow);
+    stroke: var(--vscode-charts-yellow);
+}
+
+.node-circle.branch-open circle,
+.node-circle.branch-open .diamond-path {
+    fill: var(--vscode-charts-blue);
+    stroke: var(--vscode-charts-blue);
+}
+
+.node-circle.branch-closed circle,
+.node-circle.branch-closed .diamond-path {
+    fill: var(--vscode-charts-purple);
+    stroke: var(--vscode-charts-purple);
+}
+
+.node-circle.working-copy .heart-path {
+    fill: var(--vscode-charts-green);
+}
+
+.change-node.working-copy {
+    border-left: 2px solid var(--vscode-charts-green);
+    padding-left: 6px;
 }
 
 .node-content {

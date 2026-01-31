@@ -44,6 +44,23 @@
             }
         });
 
+        window.addEventListener('error', (event) => {
+            vscode.postMessage({
+                command: 'webviewError',
+                message: event.message || 'Unknown webview error',
+                stack: event.error && event.error.stack ? event.error.stack : undefined
+            });
+        });
+
+        window.addEventListener('unhandledrejection', (event) => {
+            const reason = event.reason;
+            vscode.postMessage({
+                command: 'webviewError',
+                message: reason && reason.message ? reason.message : 'Unhandled promise rejection',
+                stack: reason && reason.stack ? reason.stack : undefined
+            });
+        });
+
         function getPathBounds(pathData) {
             // Create a temporary SVG to measure the path
             const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -64,6 +81,18 @@
         function createCircle(change, workingCopyId) {
             const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
             g.setAttribute("class", "node-circle");
+
+            if (change.branchType === "@") {
+                g.classList.add("branch-at");
+            } else if (change.branchType === "○") {
+                g.classList.add("branch-open");
+            } else if (change.branchType === "◆") {
+                g.classList.add("branch-closed");
+            }
+
+            if (change.contextValue === workingCopyId) {
+                g.classList.add("working-copy");
+            }
 
             const radius = change.contextValue === workingCopyId ? "7" : "5";
 
@@ -358,11 +387,35 @@
                 node.dataset.parentIds = JSON.stringify(change.parentChangeIds || []);
                 node.dataset.branchType = change.branchType;
 
+                if (change.contextValue === workingCopyId) {
+                    node.classList.add('working-copy');
+                }
+
                 // Create text content container
                 const textContent = document.createElement('div');
                 textContent.className = 'text-content';
                 const nodeLabel = document.createElement("div");
+                nodeLabel.className = 'label-text';
                 nodeLabel.textContent = change.label;
+                if (change.bookmarks && change.bookmarks.length > 0) {
+                    const bookmarkSuffix = document.createElement('span');
+                    bookmarkSuffix.className = 'bookmark-suffix';
+                    bookmarkSuffix.textContent = ' • ';
+                    change.bookmarks.forEach((bookmark, index) => {
+                        const pill = document.createElement('span');
+                        const isRemote = bookmark.includes('@');
+                        pill.className = isRemote ? 'bookmark-pill bookmark-remote' : 'bookmark-pill bookmark-local';
+                        pill.textContent = bookmark;
+                        if (index > 0) {
+                            const separator = document.createElement('span');
+                            separator.className = 'bookmark-separator';
+                            separator.textContent = ' ';
+                            bookmarkSuffix.appendChild(separator);
+                        }
+                        bookmarkSuffix.appendChild(pill);
+                    });
+                    nodeLabel.appendChild(bookmarkSuffix);
+                }
                 textContent.append(nodeLabel);
                 const nodeDescription = document.createElement("div");
                 nodeDescription.className = 'description';
