@@ -16,8 +16,9 @@
     "url": "https://github.com/keanemind/jjk.git"
   },
   "activationEvents": [
-    "*",
-    "onEditSession:file"
+    "onEditSession:file",
+    "onStartupFinished",
+    "onFileSystem:jj"
   ],
   "main": "./dist/main.js",
   "contributes": {
@@ -27,12 +28,14 @@
           "type": "webview",
           "id": "jjGraphWebview",
           "name": "Source Control Graph (JJ)",
-          "when": "jj.reposExist"
+          "when": "jj.reposExist",
+          "icon": "$(graph)"
         },
         {
           "id": "jjOperationLog",
           "name": "Operation Log (JJ)",
-          "when": "jj.reposExist"
+          "when": "jj.reposExist",
+          "icon": "$(history)"
         }
       ]
     },
@@ -578,20 +581,26 @@
     ]
   },
   "scripts": {
-    "build": "npm run check-types && npm run lint && node esbuild.js --production && cp -r src/webview dist/ && cp src/config.toml dist/ && mkdir -p dist/codicons && cp -r node_modules/@vscode/codicons/dist/* dist/codicons/ && npm run build:fakeeditor && mkdir -p dist/fakeeditor/zig-out/bin && cp -r src/fakeeditor/zig-out/bin/. dist/fakeeditor/zig-out/bin/",
+    "build": "npm run check-types && npm run lint && node esbuild.js --production && npm run build:fakeeditor && node scripts/copy-assets.js",
     "build:fakeeditor": "cd src/fakeeditor && ./build_all_platforms.sh",
     "vscode:prepublish": "npm run build",
     "compile": "npm run check-types && npm run lint && node esbuild.js",
     "watch": "npm-run-all -p watch:*",
     "watch:esbuild": "node esbuild.js --watch",
     "watch:tsc": "tsc --noEmit --watch --project tsconfig.json",
+    "watch-tests": "node esbuild.js --test --watch",
     "compile-tests": "node esbuild.js --test",
     "pretest": "npm run compile-tests && npm run compile",
     "check-types": "tsc --noEmit",
-    "lint": "eslint src",
+    "lint": "biome lint src",
+    "format": "biome format --write .",
+    "format:check": "biome format --check .",
+    "package": "vsce package",
+    "test:grep": "node out/test/runTest.js",
     "test": "node out/test/runTest.js"
   },
   "devDependencies": {
+    "@biomejs/biome": "^1.9.4",
     "@types/cross-spawn": "^6.0.6",
     "@types/mocha": "^10.0.10",
     "@types/node": "20.x",
@@ -599,13 +608,10 @@
     "@types/which": "^3.0.4",
     "@vscode/test-cli": "^0.0.10",
     "@vscode/test-electron": "^2.4.1",
-    "esbuild": "^0.24.0",
-    "eslint": "^9.16.0",
-    "globals": "^15.14.0",
+    "@vscode/vsce": "^2.32.0",
+    "esbuild": "^0.27.2",
     "npm-run-all": "^4.1.5",
-    "prettier": "3.4.2",
-    "typescript": "^5.7.2",
-    "typescript-eslint": "^8.20.0"
+    "typescript": "^5.7.2"
   },
   "dependencies": {
     "@vscode/codicons": "^0.0.36",

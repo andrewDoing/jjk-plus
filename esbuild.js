@@ -39,9 +39,6 @@ async function main() {
       logLevel: "silent",
       plugins: [esbuildProblemMatcherPlugin],
     });
-    await launcherCtx.rebuild();
-    await launcherCtx.dispose();
-    console.log("Test launcher built: out/test/runTest.js");
 
     // 2. Build the actual test suite bundle (all-tests.ts)
     // This bundles all *.test.ts files (via imports in all-tests.ts)
@@ -57,9 +54,6 @@ async function main() {
       logLevel: "silent",
       plugins: [esbuildProblemMatcherPlugin],
     });
-    await allTestsBundleCtx.rebuild();
-    await allTestsBundleCtx.dispose();
-    console.log("All tests bundle built: out/test/all-tests.js");
 
     // 3. Build the runner (runner.ts)
     // This script will load and run the all-tests.js bundle using Mocha.
@@ -73,9 +67,27 @@ async function main() {
       logLevel: "silent",
       plugins: [esbuildProblemMatcherPlugin],
     });
-    await suiteRunnerCtx.rebuild();
-    await suiteRunnerCtx.dispose();
-    console.log("Test suite runner built: out/test/runner.js");
+
+    if (watch) {
+      await Promise.all([
+        launcherCtx.watch(),
+        allTestsBundleCtx.watch(),
+        suiteRunnerCtx.watch(),
+      ]);
+      console.log("Test builds watching (runTest.js, all-tests.js, runner.js)");
+    } else {
+      await launcherCtx.rebuild();
+      await launcherCtx.dispose();
+      console.log("Test launcher built: out/test/runTest.js");
+
+      await allTestsBundleCtx.rebuild();
+      await allTestsBundleCtx.dispose();
+      console.log("All tests bundle built: out/test/all-tests.js");
+
+      await suiteRunnerCtx.rebuild();
+      await suiteRunnerCtx.dispose();
+      console.log("Test suite runner built: out/test/runner.js");
+    }
   } else {
     // Production/watch build for src/main.ts (extension code)
     const ctx = await esbuild.context({

@@ -1,12 +1,17 @@
-import path from "path";
-import fs from "fs/promises";
-import os from "os";
+import path from "node:path";
+import fs from "node:fs/promises";
+import os from "node:os";
 
 import { runTests } from "@vscode/test-electron";
 import { execJJPromise } from "./utils";
 
 async function main() {
   try {
+    const grepIndex = process.argv.findIndex((arg) => arg === "--grep" || arg === "-g");
+    if (grepIndex !== -1 && process.argv[grepIndex + 1]) {
+      process.env.TEST_GREP = process.argv[grepIndex + 1];
+    }
+
     // The folder containing the Extension Manifest package.json
     // Passed to `--extensionDevelopmentPath`
     const extensionDevelopmentPath = path.resolve(__dirname, "../../");
@@ -18,9 +23,18 @@ async function main() {
     const testRepoPath = await fs.mkdtemp(path.join(os.tmpdir(), "jjk-test-"));
 
     console.log(`Creating test repo in ${testRepoPath}`);
-    await execJJPromise("init --git", {
-      cwd: testRepoPath,
-    });
+    try {
+      await execJJPromise("init --git", {
+        cwd: testRepoPath,
+      });
+    } catch (err) {
+      console.warn("jj init --git failed; falling back to jj git init", err);
+      await execJJPromise("git init", {
+        cwd: testRepoPath,
+      });
+    }
+
+    process.env.JJ_TEST_REPO = testRepoPath;
 
     // Download VS Code, unzip it and run the integration test
     await runTests({

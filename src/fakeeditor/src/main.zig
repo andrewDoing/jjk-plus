@@ -19,7 +19,8 @@ const TOTAL_TIMEOUT_MS: u64 = 5000;
 
 // Helper function to check if a process exists on Windows
 fn parentProcessExistsWindows(parent_pid: c.DWORD) !bool {
-    const stderr = std.io.getStdErr().writer();
+    var stderr_buffer: [0]u8 = undefined;
+    var stderr = std.fs.File.stderr().writer(stderr_buffer[0..]);
 
     const hParentProcess = c.OpenProcess(c.SYNCHRONIZE, 0, parent_pid);
     if (hParentProcess == null) {
@@ -38,19 +39,20 @@ fn parentProcessExistsWindows(parent_pid: c.DWORD) !bool {
         return true; // Parent process still running
     } else {
         // WAIT_FAILED or other error
-        try stderr.print("WaitForSingleObject failed: {}\n", .{c.GetLastError()});
+        try stderr.interface.print("WaitForSingleObject failed: {}\n", .{c.GetLastError()});
         return false; // Assume parent is gone on error
     }
 }
 
 // Helper function to get parent PID on Windows
 fn getParentPidWindows() !c.DWORD {
-    const stderr = std.io.getStdErr().writer();
+    var stderr_buffer: [0]u8 = undefined;
+    var stderr = std.fs.File.stderr().writer(stderr_buffer[0..]);
 
     const current_pid = c.GetCurrentProcessId();
     const hSnapshot = c.CreateToolhelp32Snapshot(c.TH32CS_SNAPPROCESS, 0);
     if (hSnapshot == c.INVALID_HANDLE_VALUE) {
-        try stderr.print("CreateToolhelp32Snapshot failed: {}\n", .{c.GetLastError()});
+        try stderr.interface.print("CreateToolhelp32Snapshot failed: {}\n", .{c.GetLastError()});
         return error.SnapshotFailed;
     }
     defer _ = c.CloseHandle(hSnapshot);
@@ -59,14 +61,14 @@ fn getParentPidWindows() !c.DWORD {
     pe32.dwSize = @sizeOf(c.PROCESSENTRY32);
 
     if (c.Process32First(hSnapshot, &pe32) == 0) { // BOOL is 0 for FALSE
-        try stderr.print("Process32First failed: {}\n", .{c.GetLastError()});
+        try stderr.interface.print("Process32First failed: {}\n", .{c.GetLastError()});
         return error.Process32FirstFailed;
     }
 
     while (true) {
         if (pe32.th32ProcessID == current_pid) {
             if (pe32.th32ParentProcessID == 0) {
-                try stderr.print("Error: Retrieved parent PID is 0 for process {}. This is unexpected.\n", .{current_pid});
+                try stderr.interface.print("Error: Retrieved parent PID is 0 for process {}. This is unexpected.\n", .{current_pid});
                 return error.ParentIsSystemIdleProcess;
             }
             return pe32.th32ParentProcessID;
@@ -75,7 +77,7 @@ fn getParentPidWindows() !c.DWORD {
             if (c.GetLastError() == c.ERROR_NO_MORE_FILES) {
                 break; // Reached end of process list
             }
-            try stderr.print("Process32Next failed: {}\n", .{c.GetLastError()});
+            try stderr.interface.print("Process32Next failed: {}\n", .{c.GetLastError()});
             return error.Process32NextFailed;
         }
     }
@@ -83,8 +85,10 @@ fn getParentPidWindows() !c.DWORD {
 }
 
 pub fn main() !void {
-    const stdout = std.io.getStdOut().writer();
-    const stderr = std.io.getStdErr().writer();
+    var stdout_buffer: [0]u8 = undefined;
+    var stderr_buffer: [0]u8 = undefined;
+    var stdout = std.fs.File.stdout().writer(stdout_buffer[0..]);
+    var stderr = std.fs.File.stderr().writer(stderr_buffer[0..]);
     const allocator = std.heap.page_allocator;
 
     const pid = switch (builtin.os.tag) {
@@ -93,32 +97,32 @@ pub fn main() !void {
         .macos, .freebsd, .netbsd, .openbsd, .dragonfly => c.getpid(),
         else => @compileError("Unsupported OS"),
     };
-    try stdout.print("{}\n", .{pid});
+    try stdout.interface.print("{}\n", .{pid});
 
     var cwd_buffer: [4096]u8 = undefined;
     const cwd = try std.posix.getcwd(&cwd_buffer);
-    try stdout.print("{s}\n", .{cwd});
+    try stdout.interface.print("{s}\n", .{cwd});
 
     const args = try std.process.argsAlloc(allocator);
     defer std.process.argsFree(allocator, args);
 
     for (args) |arg| {
-        try stdout.print("{s}\n", .{arg});
+        try stdout.interface.print("{s}\n", .{arg});
     }
 
     const envVarName = "JJ_FAKEEDITOR_SIGNAL_DIR";
     const signal_dir_path_owned = std.process.getEnvVarOwned(allocator, envVarName) catch |err| {
-        try stderr.print("Error getting environment variable '{s}': {any}\n", .{ envVarName, err });
+        try stderr.interface.print("Error getting environment variable '{s}': {any}\n", .{ envVarName, err });
         std.process.exit(1);
     };
     defer allocator.free(signal_dir_path_owned);
 
-    try stdout.print("FAKEEDITOR_OUTPUT_END\n", .{});
+    try stdout.interface.print("FAKEEDITOR_OUTPUT_END\n", .{});
 
     const start_time = std.time.nanoTimestamp();
 
     const signal_file_path = std.fs.path.join(allocator, &.{ signal_dir_path_owned, "0" }) catch |e| {
-        try stderr.print("Critical Error: Failed to construct signal file path '{s}{c}{s}': {any}. Exiting fakeeditor.\n", .{ signal_dir_path_owned, std.fs.path.sep, "0", e });
+        try stderr.interface.print("Critical Error: Failed to construct signal file path '{s}{c}{s}': {any}. Exiting fakeeditor.\n", .{ signal_dir_path_owned, std.fs.path.sep, "0", e });
         std.process.exit(1);
     };
 
@@ -130,14 +134,14 @@ pub fn main() !void {
 
     if (builtin.os.tag == .windows) {
         win_ppid = getParentPidWindows() catch |err| blk: {
-            try stderr.print("Warning: Failed to get parent PID on Windows: {any}. Parent process monitoring will be disabled.\n", .{err});
+            try stderr.interface.print("Warning: Failed to get parent PID on Windows: {any}. Parent process monitoring will be disabled.\n", .{err});
             parent_monitoring_active = false;
             break :blk 0;
         };
     } else {
         ppid = c.getppid();
         if (ppid == 1) { // Reparented to init/launchd
-            try stderr.print("Info: Parent process is init/launchd (PID 1), original parent likely exited. Exiting fakeeditor.\n", .{});
+            try stderr.interface.print("Info: Parent process is init/launchd (PID 1), original parent likely exited. Exiting fakeeditor.\n", .{});
             std.process.exit(1); // Exit immediately if reparented
         }
     }
@@ -147,7 +151,7 @@ pub fn main() !void {
         const elapsed_ms = @divTrunc((current_time - start_time), std.time.ns_per_ms);
 
         if (elapsed_ms >= TOTAL_TIMEOUT_MS) {
-            try stderr.print("Error: Timeout ({}ms) reached in fakeeditor. Exiting.\n", .{TOTAL_TIMEOUT_MS});
+            try stderr.interface.print("Error: Timeout ({}ms) reached in fakeeditor. Exiting.\n", .{TOTAL_TIMEOUT_MS});
             std.process.exit(1);
         }
 
@@ -155,7 +159,7 @@ pub fn main() !void {
         if (parent_monitoring_active) {
             if (builtin.os.tag == .windows) {
                 if (!try parentProcessExistsWindows(win_ppid)) {
-                    try stderr.print("Parent process (PID: {}) no longer exists (Windows). Exiting.\n", .{win_ppid});
+                    try stderr.interface.print("Parent process (PID: {}) no longer exists (Windows). Exiting.\n", .{win_ppid});
                     std.process.exit(1);
                 }
             } else {
@@ -163,7 +167,7 @@ pub fn main() !void {
                     // kill succeeded, parent process still exists
                 } else |err| {
                     if (err == error.NoSuchProcess) {
-                        try stderr.print("Parent process (PID: {}) no longer exists (POSIX). Exiting.\n", .{ppid});
+                        try stderr.interface.print("Parent process (PID: {}) no longer exists (POSIX). Exiting.\n", .{ppid});
                         std.process.exit(1);
                     }
                     // Other errors with kill could also indicate an issue, but NoSuchProcess is the key one.
@@ -180,10 +184,10 @@ pub fn main() !void {
         } else |err| {
             if (err != error.FileNotFound) {
                 // Some other error accessing the file, log it but continue polling
-                try stderr.print("Error checking for signal file '0' in fakeeditor: {any}\n", .{err});
+                try stderr.interface.print("Error checking for signal file '0' in fakeeditor: {any}\n", .{err});
             }
         }
 
-        std.time.sleep(POLLING_INTERVAL_MS * std.time.ns_per_ms);
+        std.Thread.sleep(POLLING_INTERVAL_MS * std.time.ns_per_ms);
     }
 }
