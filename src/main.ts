@@ -43,6 +43,16 @@ export async function activate(context: vscode.ExtensionContext) {
   });
 
   logger.info("Extension activated");
+  const extensionModeLabel = vscode.ExtensionMode[context.extensionMode];
+  const extensionPath = context.extensionUri.fsPath;
+  const isInstalledExtension =
+    extensionPath.includes(`${path.sep}.vscode`) ||
+    extensionPath.includes(`${path.sep}.vscode-insiders`) ||
+    extensionPath.includes(`${path.sep}.vscode-oss`);
+  const extensionSourceLabel = isInstalledExtension ? "installed" : "workspace";
+  logger.info(
+    `Extension environment: mode=${extensionModeLabel}, source=${extensionSourceLabel}`,
+  );
 
   initExtensionDir(context.extensionUri);
 

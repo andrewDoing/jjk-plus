@@ -10,8 +10,11 @@
 			"type": "extensionHost",
 			"request": "launch",
 			"args": [
-				"--extensionDevelopmentPath=${workspaceFolder}"
+				"--extensionDevelopmentPath=${workspaceFolder}",
+				"--new-window",
+				"${workspaceFolder}/jjk-plus.code-workspace"
 			],
+			"cwd": "${workspaceFolder}",
 			"outFiles": [
 				"${workspaceFolder}/dist/**/*.js"
 			],
