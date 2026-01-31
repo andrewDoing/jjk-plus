@@ -1,4 +1,10 @@
-# Welcome to your VS Code Extension
+---
+title: VS Code extension quickstart
+description: Quickstart guide for developing and testing this VS Code extension
+ms.date: 2026-01-30
+---
+
+## Welcome to your VS Code Extension
 
 ## What's in the folder
 
@@ -11,7 +17,7 @@
 
 ## Setup
 
-- install the recommended extensions (amodio.tsl-problem-matcher, ms-vscode.extension-test-runner, and dbaeumer.vscode-eslint)
+- install the recommended extensions (amodio.tsl-problem-matcher, ms-vscode.extension-test-runner, and biomejs.biome)
 
 ## Get up and running straight away
 

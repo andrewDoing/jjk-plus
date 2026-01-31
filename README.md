@@ -1,4 +1,10 @@
-# Jujutsu Kaizen
+---
+title: Jujutsu Kaizen
+description: Visual Studio Code extension for the Jujutsu (jj) version control system
+ms.date: 2026-01-30
+---
+
+## Jujutsu Kaizen
 
 ![banner](images/banner.png)
 
