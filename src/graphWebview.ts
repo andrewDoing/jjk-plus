@@ -1,7 +1,7 @@
 import * as vscode from "vscode";
-import * as fs from "fs";
+import * as fs from "node:fs";
 import type { JJRepository } from "./repository";
-import path from "path";
+import path from "node:path";
 
 type Message = {
   command: string;
@@ -255,7 +255,9 @@ export class JJGraphWebview implements vscode.WebviewViewProvider {
   }
 
   dispose() {
-    this.subscriptions.forEach((s) => s.dispose());
+    for (const subscription of this.subscriptions) {
+      subscription.dispose();
+    }
   }
 }
 

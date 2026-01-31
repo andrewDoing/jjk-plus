@@ -1,14 +1,14 @@
 import {
   EventEmitter,
-  TreeDataProvider,
   TreeItem,
-  Event,
-  TreeView,
   window,
   MarkdownString,
+  type TreeDataProvider,
+  type Event,
+  type TreeView,
 } from "vscode";
-import { JJRepository, Operation } from "./repository";
-import path from "path";
+import type { JJRepository, Operation } from "./repository";
+import path from "node:path";
 
 export class OperationLogManager {
   subscriptions: {
@@ -43,7 +43,9 @@ export class OperationLogManager {
   }
 
   dispose() {
-    this.subscriptions.forEach((s) => s.dispose());
+    for (const subscription of this.subscriptions) {
+      subscription.dispose();
+    }
   }
 }
 
@@ -66,10 +68,9 @@ export class OperationTreeItem extends TreeItem {
 }
 
 export class OperationLogTreeDataProvider implements TreeDataProvider<unknown> {
-  _onDidChangeTreeData: EventEmitter<
-    OperationTreeItem | undefined | null | void
-  > = new EventEmitter();
-  onDidChangeTreeData: Event<OperationTreeItem | undefined | null | void> =
+  _onDidChangeTreeData: EventEmitter<OperationTreeItem | undefined | null> =
+    new EventEmitter();
+  onDidChangeTreeData: Event<OperationTreeItem | undefined | null> =
     this._onDidChangeTreeData.event;
 
   operationTreeItems: OperationTreeItem[] = [];
@@ -94,7 +95,7 @@ export class OperationLogTreeDataProvider implements TreeDataProvider<unknown> {
       prev.length !== this.operationTreeItems.length ||
       !prev.every((op, i) => op.id === this.operationTreeItems[i].operation.id)
     ) {
-      this._onDidChangeTreeData.fire();
+      this._onDidChangeTreeData.fire(undefined);
     }
   }
 

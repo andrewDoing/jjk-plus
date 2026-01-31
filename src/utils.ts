@@ -1,11 +1,13 @@
-import { sep } from "path";
-import { Event, Disposable, window, TabInputTextDiff } from "vscode";
+import { sep } from "node:path";
+import { window, TabInputTextDiff, type Event, type Disposable } from "vscode";
 
 export const isMacintosh = process.platform === "darwin";
 export const isWindows = process.platform === "win32";
 
 export function dispose<T extends Disposable>(disposables: T[]): T[] {
-  disposables.forEach((d) => void d.dispose());
+  for (const disposable of disposables) {
+    void disposable.dispose();
+  }
   return [];
 }
 
@@ -22,10 +24,10 @@ export function filterEvent<T>(
   filter: (e: T) => boolean,
 ): Event<T> {
   return (
-    listener: (e: T) => any, // eslint-disable-line @typescript-eslint/no-explicit-any
-    thisArgs?: any, // eslint-disable-line @typescript-eslint/no-explicit-any
+    listener: (e: T) => unknown,
+    thisArgs?: unknown,
     disposables?: Disposable[],
-  ) => event((e) => filter(e) && listener.call(thisArgs, e), null, disposables); // eslint-disable-line @typescript-eslint/no-unsafe-return
+  ) => event((e) => filter(e) && listener.call(thisArgs, e), null, disposables);
 }
 
 export function anyEvent<T>(...events: Event<T>[]): Event<T> {
@@ -82,11 +84,9 @@ export function isDescendant(parent: string, descendant: string): boolean {
     return true;
   }
 
-  if (parent.charAt(parent.length - 1) !== sep) {
-    parent += sep;
-  }
+  const normalizedParent = parent.endsWith(sep) ? parent : `${parent}${sep}`;
 
-  return normalizePath(descendant).startsWith(normalizePath(parent));
+  return normalizePath(descendant).startsWith(normalizePath(normalizedParent));
 }
 
 export function pathEquals(a: string, b: string): boolean {
@@ -114,9 +114,9 @@ export function createThrottledAsyncFn<T, A extends unknown[]>(
   fn: (...args: A) => Promise<T>,
 ): (...args: A) => Promise<T> {
   enum State {
-    Idle,
-    Running,
-    Queued,
+    Idle = 0,
+    Running = 1,
+    Queued = 2,
   }
   let state = State.Idle;
   let queuedArgs: A | null = null;
@@ -140,8 +140,10 @@ export function createThrottledAsyncFn<T, A extends unknown[]>(
           queuedRunRejector = reject;
         });
       }
-      // This assertion is safe because we ensure queuedRunPromise is set when state becomes Queued.
-      return queuedRunPromise!;
+      if (!queuedRunPromise) {
+        throw new Error("Queued run promise was not initialized");
+      }
+      return queuedRunPromise;
     }
 
     // State is Idle, transition to Running
@@ -155,9 +157,18 @@ export function createThrottledAsyncFn<T, A extends unknown[]>(
         // --- Success path ---
         if (state === State.Queued) {
           // A run was queued while this one was running.
-          const resolver = queuedRunResolver!;
-          const rejector = queuedRunRejector!;
-          const nextArgs = queuedArgs!; // Use the last stored args
+          const resolver = queuedRunResolver;
+          const rejector = queuedRunRejector;
+          const nextArgs = queuedArgs; // Use the last stored args
+
+          if (!resolver || !rejector || !nextArgs) {
+            queuedRunPromise = null;
+            queuedRunResolver = null;
+            queuedRunRejector = null;
+            queuedArgs = null;
+            state = State.Idle;
+            return;
+          }
 
           // Reset queue state *before* starting the next run
           queuedRunPromise = null;
@@ -180,7 +191,7 @@ export function createThrottledAsyncFn<T, A extends unknown[]>(
         if (state === State.Queued) {
           // A run was queued, but the current one failed.
           // Reject the promise that was returned to the queued caller(s).
-          const rejector = queuedRunRejector!;
+          const rejector = queuedRunRejector;
 
           // Reset queue state
           queuedRunPromise = null;
@@ -189,7 +200,9 @@ export function createThrottledAsyncFn<T, A extends unknown[]>(
           queuedArgs = null;
           state = State.Idle;
 
-          rejector(error); // Reject the queued promise
+          if (rejector) {
+            rejector(error); // Reject the queued promise
+          }
         } else {
           // No run was queued, simply return to Idle state.
           state = State.Idle;

@@ -1,4 +1,4 @@
-import { exec } from "child_process";
+import { exec } from "node:child_process";
 
 /**
  * Gets the jj executable path to use in tests.
@@ -32,5 +32,6 @@ export function execJJPromise(
 ): Promise<{ stdout: string; stderr: string }> {
   const jjPath = getJJPath();
   const command = `${jjPath} ${args}`;
-  return execPromise(command, options);
+  const cwd = options?.cwd ?? process.env.JJ_TEST_REPO;
+  return execPromise(command, { ...options, cwd });
 }

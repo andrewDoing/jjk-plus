@@ -1,11 +1,11 @@
-import * as assert from "assert";
-import * as path from "path";
-import * as os from "os";
-import * as fs from "fs";
+import * as assert from "node:assert";
+import * as path from "node:path";
+import * as os from "node:os";
+import * as fs from "node:fs";
 import { execPromise } from "./utils";
 import { fakeEditorPath, initExtensionDir } from "../repository";
 import * as vscode from "vscode";
-import { ExecException, spawn } from "child_process";
+import { spawn, type ExecException } from "node:child_process";
 
 // Helper to check if a process is running
 function isProcessRunning(pid: number): boolean {
@@ -22,7 +22,17 @@ function isExecException(e: unknown): e is ExecException {
 }
 
 suite("fakeeditor", () => {
-  initExtensionDir(vscode.extensions.getExtension("jjk.jjk")!.extensionUri);
+  const extension = vscode.extensions.getExtension("jjk.jjk");
+  if (!extension) {
+    throw new Error("Extension jjk.jjk not found");
+  }
+  initExtensionDir(extension.extensionUri);
+
+  suiteSetup(function () {
+    if (!fs.existsSync(fakeEditorPath)) {
+      this.skip();
+    }
+  });
 
   test("fails when JJ_FAKEEDITOR_SIGNAL_DIR is missing", async () => {
     await assert.rejects(

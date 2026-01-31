@@ -1,4 +1,4 @@
-import { Uri } from "vscode";
+import type { Uri } from "vscode";
 import { type } from "arktype";
 
 const RevUriParams = type({ rev: "string" });

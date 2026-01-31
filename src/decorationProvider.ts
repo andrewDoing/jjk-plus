@@ -1,12 +1,12 @@
 import {
-  FileDecorationProvider,
-  FileDecoration,
-  Uri,
   EventEmitter,
-  Event,
   ThemeColor,
+  Uri,
+  type Event,
+  type FileDecoration,
+  type FileDecorationProvider,
 } from "vscode";
-import { FileStatus, FileStatusType } from "./repository";
+import type { FileStatus, FileStatusType } from "./repository";
 import { getParams, toJJUri } from "./uri";
 
 const colorOfType = (type: FileStatusType) => {
@@ -46,9 +46,10 @@ export class JJDecorationProvider implements FileDecorationProvider {
     trackedFiles: Set<string>,
     conflictedFiles: Map<string, Set<string>>,
   ) {
-    if (process.platform === "win32") {
-      trackedFiles = convertSetToLowercase(trackedFiles);
-    }
+    const normalizedTrackedFiles =
+      process.platform === "win32"
+        ? convertSetToLowercase(trackedFiles)
+        : trackedFiles;
     const nextDecorations = new Map<string, FileDecoration>();
     for (const [changeId, fileStatuses] of fileStatusesByChange) {
       for (const fileStatus of fileStatuses) {
@@ -85,9 +86,10 @@ export class JJDecorationProvider implements FileDecorationProvider {
 
     const changedDecorationKeys = new Set<string>();
     for (const [key, fileDecoration] of nextDecorations) {
+      const existingDecoration = this.decorations.get(key);
       if (
-        !this.decorations.has(key) ||
-        this.decorations.get(key)!.badge !== fileDecoration.badge
+        !existingDecoration ||
+        existingDecoration.badge !== fileDecoration.badge
       ) {
         changedDecorationKeys.add(key);
       }
@@ -99,16 +101,16 @@ export class JJDecorationProvider implements FileDecorationProvider {
     }
 
     const changedTrackedFiles = new Set<string>([
-      ...[...trackedFiles.values()].filter(
+      ...[...normalizedTrackedFiles.values()].filter(
         (file) => !this.trackedFiles.has(file),
       ),
       ...[...this.trackedFiles.values()].filter(
-        (file) => !trackedFiles.has(file),
+        (file) => !normalizedTrackedFiles.has(file),
       ),
     ]);
 
     this.decorations = nextDecorations;
-    this.trackedFiles = trackedFiles;
+    this.trackedFiles = normalizedTrackedFiles;
 
     if (!this.hasData) {
       this.hasData = true;
@@ -168,8 +170,9 @@ export class JJDecorationProvider implements FileDecorationProvider {
 }
 
 function getKey(fsPath: string, rev: string) {
-  fsPath = process.platform === "win32" ? fsPath.toLowerCase() : fsPath;
-  return JSON.stringify({ fsPath, rev });
+  const normalizedPath =
+    process.platform === "win32" ? fsPath.toLowerCase() : fsPath;
+  return JSON.stringify({ fsPath: normalizedPath, rev });
 }
 
 function parseKey(key: string) {

@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import path from "path";
+import path from "node:path";
 import "./repository";
 import {
   initExtensionDir,
@@ -19,7 +19,7 @@ import { logger } from "./logger";
 import { LogOutputChannelTransport } from "./vendor/winston-transport-vscode/logOutputChannelTransport";
 import winston from "winston";
 import { linesDiffComputers } from "./vendor/vscode/editor/common/diff/linesDiffComputers";
-import {
+import type {
   ILinesDiffComputer,
   LinesDiff,
 } from "./vendor/vscode/editor/common/diff/linesDiffComputer";
@@ -177,7 +177,7 @@ export async function activate(context: vscode.ExtensionContext) {
         lastOpenedFileUri = editor.document.uri;
         const repository = workspaceSCM.getRepositoryFromUri(lastOpenedFileUri);
         if (repository) {
-          const folderName = repository.repositoryRoot.split("/").at(-1)!;
+          const folderName = path.basename(repository.repositoryRoot);
           statusBarItem.text = "$(cloud-download)";
           statusBarItem.tooltip = `${folderName} – Run \`jj git fetch\``;
           statusBarItem.show();
@@ -229,13 +229,17 @@ export async function activate(context: vscode.ExtensionContext) {
         activeEditorUri === editor.document.uri &&
         activeLines === lines
       ) {
+        const info = annotateInfo;
+        if (!info) {
+          return;
+        }
         const safeLines = lines.filter(
-          (line) => line !== annotateInfo!.changeIdsByLine.length,
+          (line) => line !== info.changeIdsByLine.length,
         );
         const changes = new Map<string, ChangeWithDetails>(
           await Promise.all(
             safeLines.map(async (line) => {
-              const changeId = annotateInfo!.changeIdsByLine[line];
+              const changeId = info.changeIdsByLine[line];
               const showResult = await repository.show(changeId);
               return [changeId, showResult.change] satisfies [
                 string,
@@ -491,8 +495,7 @@ export async function activate(context: vscode.ExtensionContext) {
               "vscode.diff",
               originalUri,
               uri,
-              (fileStatus?.renamedFrom ? `${fileStatus.renamedFrom} => ` : "") +
-                `${path.relative(repo.repositoryRoot, originalUri.path)} ${diffTitleSuffix}`,
+              `${fileStatus?.renamedFrom ? `${fileStatus.renamedFrom} => ` : ""}${path.relative(repo.repositoryRoot, originalUri.path)} ${diffTitleSuffix}`,
             );
           } catch (error) {
             vscode.window.showErrorMessage(
@@ -657,7 +660,8 @@ export async function activate(context: vscode.ExtensionContext) {
 
                 if (message === undefined) {
                   return;
-                } else if (message === "") {
+                }
+                if (message === "") {
                   message = destinationParentChange.description;
                 }
               }
@@ -716,7 +720,8 @@ export async function activate(context: vscode.ExtensionContext) {
 
                 if (message === undefined) {
                   return;
-                } else if (message === "") {
+                }
+                if (message === "") {
                   message = status.workingCopy.description;
                 }
               }
@@ -817,7 +822,8 @@ export async function activate(context: vscode.ExtensionContext) {
 
               if (message === undefined) {
                 return;
-              } else if (message === "") {
+              }
+              if (message === "") {
                 message = destinationParentChange.description;
               }
             }
@@ -871,7 +877,8 @@ export async function activate(context: vscode.ExtensionContext) {
 
               if (message === undefined) {
                 return;
-              } else if (message === "") {
+              }
+              if (message === "") {
                 message = status.workingCopy.description;
               }
             }
@@ -1722,28 +1729,29 @@ function toLineRanges(
 
   lineRanges.sort((a, b) => a.start.line - b.start.line);
 
-  const result = lineRanges.reduce((result, l) => {
+  const result: vscode.Range[] = [];
+
+  for (const range of lineRanges) {
     if (result.length === 0) {
-      result.push(l);
-      return result;
+      result.push(range);
+      continue;
     }
 
-    const [last, ...rest] = result;
-    const intersection = l.intersection(last);
+    const last = result[result.length - 1];
+    const intersection = range.intersection(last);
 
     if (intersection) {
-      return [intersection, ...rest];
+      result[result.length - 1] = intersection;
+      continue;
     }
 
-    if (l.start.line === last.end.line + 1) {
-      const merge = new vscode.Range(last.start, l.end);
-      return [merge, ...rest];
+    if (range.start.line === last.end.line + 1) {
+      result[result.length - 1] = new vscode.Range(last.start, range.end);
+      continue;
     }
 
-    return [l, ...result];
-  }, [] as vscode.Range[]);
-
-  result.reverse();
+    result.push(range);
+  }
 
   return result;
 }
@@ -1769,33 +1777,33 @@ function intersectDiffWithRange(
 
   if (diff.modifiedEndLineNumber === 0) {
     return diff;
-  } else {
-    const modifiedStartLineNumber = intersection.start.line + 1;
-    const modifiedEndLineNumber = intersection.end.line + 1;
-
-    // heuristic: same number of lines on both sides, let's assume line by line
-    if (
-      diff.originalEndLineNumber - diff.originalStartLineNumber ===
-      diff.modifiedEndLineNumber - diff.modifiedStartLineNumber
-    ) {
-      const delta = modifiedStartLineNumber - diff.modifiedStartLineNumber;
-      const length = modifiedEndLineNumber - modifiedStartLineNumber;
-
-      return {
-        originalStartLineNumber: diff.originalStartLineNumber + delta,
-        originalEndLineNumber: diff.originalStartLineNumber + delta + length,
-        modifiedStartLineNumber,
-        modifiedEndLineNumber,
-      };
-    } else {
-      return {
-        originalStartLineNumber: diff.originalStartLineNumber,
-        originalEndLineNumber: diff.originalEndLineNumber,
-        modifiedStartLineNumber,
-        modifiedEndLineNumber,
-      };
-    }
   }
+
+  const modifiedStartLineNumber = intersection.start.line + 1;
+  const modifiedEndLineNumber = intersection.end.line + 1;
+
+  // heuristic: same number of lines on both sides, let's assume line by line
+  if (
+    diff.originalEndLineNumber - diff.originalStartLineNumber ===
+    diff.modifiedEndLineNumber - diff.modifiedStartLineNumber
+  ) {
+    const delta = modifiedStartLineNumber - diff.modifiedStartLineNumber;
+    const length = modifiedEndLineNumber - modifiedStartLineNumber;
+
+    return {
+      originalStartLineNumber: diff.originalStartLineNumber + delta,
+      originalEndLineNumber: diff.originalStartLineNumber + delta + length,
+      modifiedStartLineNumber,
+      modifiedEndLineNumber,
+    };
+  }
+
+  return {
+    originalStartLineNumber: diff.originalStartLineNumber,
+    originalEndLineNumber: diff.originalEndLineNumber,
+    modifiedStartLineNumber,
+    modifiedEndLineNumber,
+  };
 }
 
 function getModifiedRange(
@@ -1808,23 +1816,22 @@ function getModifiedRange(
         textDocument.lineAt(diff.modifiedStartLineNumber).range.end,
         textDocument.lineAt(diff.modifiedStartLineNumber).range.start,
       );
-    } else if (textDocument.lineCount === diff.modifiedStartLineNumber) {
+    }
+    if (textDocument.lineCount === diff.modifiedStartLineNumber) {
       return new vscode.Range(
         textDocument.lineAt(diff.modifiedStartLineNumber - 1).range.end,
         textDocument.lineAt(diff.modifiedStartLineNumber - 1).range.end,
-      );
-    } else {
-      return new vscode.Range(
-        textDocument.lineAt(diff.modifiedStartLineNumber - 1).range.end,
-        textDocument.lineAt(diff.modifiedStartLineNumber).range.start,
       );
     }
-  } else {
     return new vscode.Range(
-      textDocument.lineAt(diff.modifiedStartLineNumber - 1).range.start,
-      textDocument.lineAt(diff.modifiedEndLineNumber - 1).range.end,
+      textDocument.lineAt(diff.modifiedStartLineNumber - 1).range.end,
+      textDocument.lineAt(diff.modifiedStartLineNumber).range.start,
     );
   }
+  return new vscode.Range(
+    textDocument.lineAt(diff.modifiedStartLineNumber - 1).range.start,
+    textDocument.lineAt(diff.modifiedEndLineNumber - 1).range.end,
+  );
 }
 
 function applyLineChanges(

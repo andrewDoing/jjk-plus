@@ -1,16 +1,16 @@
 import {
-  FileSystemProvider,
   FileSystemError,
   EventEmitter,
-  Event,
-  FileChangeEvent,
   Disposable,
-  Uri,
-  FileStat,
   FileType,
   window,
   FileChangeType,
   workspace,
+  type FileSystemProvider,
+  type Event,
+  type FileChangeEvent,
+  type Uri,
+  type FileStat,
 } from "vscode";
 import { getParams } from "./uri";
 import type { WorkspaceSourceControlManager } from "./repository";
@@ -154,16 +154,16 @@ export class JJFileSystemProvider implements FileSystemProvider {
         }
       }
       return originalContent;
-    } else {
-      try {
-        const data = await repository.readFile(params.rev, uri.fsPath);
-        return data;
-      } catch (e) {
-        if (e instanceof Error && e.message.includes("No such path")) {
-          throw FileSystemError.FileNotFound();
-        }
-        throw e;
+    }
+
+    try {
+      const data = await repository.readFile(params.rev, uri.fsPath);
+      return data;
+    } catch (e) {
+      if (e instanceof Error && e.message.includes("No such path")) {
+        throw FileSystemError.FileNotFound();
       }
+      throw e;
     }
   }
 

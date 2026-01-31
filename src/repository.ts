@@ -1,15 +1,15 @@
-import path from "path";
+import path from "node:path";
 import * as vscode from "vscode";
 import spawn from "cross-spawn";
-import fs from "fs/promises";
+import fs from "node:fs/promises";
 import { getParams, toJJUri } from "./uri";
 import type { JJDecorationProvider } from "./decorationProvider";
 import { logger } from "./logger";
-import type { ChildProcess } from "child_process";
+import type { ChildProcess } from "node:child_process";
 import { anyEvent, pathEquals } from "./utils";
 import { JJFileSystemProvider } from "./fileSystemProvider";
-import * as os from "os";
-import * as crypto from "crypto";
+import * as os from "node:os";
+import * as crypto from "node:crypto";
 import which from "which";
 
 async function getJJVersion(jjPath: string): Promise<string> {
@@ -149,11 +149,10 @@ async function getJJPath(
   if (configuredPath) {
     if (await which(configuredPath, { nothrow: true })) {
       return { filepath: configuredPath, source: "configured" };
-    } else {
-      throw new Error(
-        `Configured jjk.jjPath is not an executable file: ${configuredPath}`,
-      );
     }
+    throw new Error(
+      `Configured jjk.jjPath is not an executable file: ${configuredPath}`,
+    );
   }
 
   const jjInPath = await which("jj", { nothrow: true });
@@ -182,7 +181,7 @@ async function getJJPath(
     }
   }
 
-  throw new Error(`jj CLI not found in PATH nor in common locations.`);
+  throw new Error("jj CLI not found in PATH nor in common locations.");
 }
 
 function spawnJJ(
@@ -210,10 +209,10 @@ function handleCommand(childProcess: ChildProcess) {
   return new Promise<Buffer>((resolve, reject) => {
     const output: Buffer[] = [];
     const errOutput: Buffer[] = [];
-    childProcess.stdout!.on("data", (data: Buffer) => {
+    childProcess.stdout?.on("data", (data: Buffer) => {
       output.push(data);
     });
-    childProcess.stderr!.on("data", (data: Buffer) => {
+    childProcess.stderr?.on("data", (data: Buffer) => {
       errOutput.push(data);
     });
     childProcess.on("error", (error: Error) => {
@@ -344,7 +343,6 @@ export class WorkspaceSourceControlManager {
             `Error while initializing jjk in workspace ${workspaceFolder.uri.fsPath}: ${String(e)}`,
           );
         }
-        continue;
       }
     }
 
@@ -361,9 +359,7 @@ export class WorkspaceSourceControlManager {
         oldValue.repoRoot !== value.repoRoot
       ) {
         isAnyRepoChanged = true;
-        logger.info(
-          `Detected change that requires reinitialization in workspace: ${key}`,
-        );
+        logger.info(`Detected change that requires reinitialization in workspace: ${key}`);
       }
     }
     for (const key of this.repoInfos?.keys() || []) {
@@ -791,7 +787,8 @@ function getResourceStateCommand(
       command: "vscode.open",
       arguments: [afterUri],
     };
-  } else if (fileStatus.type === "D") {
+  }
+  if (fileStatus.type === "D") {
     return {
       title: "Open",
       command: "vscode.open",
@@ -808,8 +805,7 @@ function getResourceStateCommand(
     arguments: [
       beforeUri,
       afterUri,
-      (fileStatus.renamedFrom ? `${fileStatus.renamedFrom} => ` : "") +
-        `${fileStatus.file} ${diffTitleSuffix}`,
+      `${fileStatus.renamedFrom ? `${fileStatus.renamedFrom} => ` : ""}${fileStatus.file} ${diffTitleSuffix}`,
     ],
   };
 }
@@ -918,9 +914,7 @@ export class JJRepository {
         ? `diff.files().map(|entry| entry.status() ++ "${summarySeparator}" ++ entry.source().path().display() ++ "${summarySeparator}" ++ entry.target().path().display() ++ "${summarySeparator}" ++ entry.target().conflict()).join("\n")`
         : "diff.summary()",
     ];
-    const template =
-      templateFields.join(` ++ "${fieldSeparator}" ++ `) +
-      ` ++ "${revSeparator}"`;
+    const template = `${templateFields.join(` ++ "${fieldSeparator}" ++ `)} ++ "${revSeparator}"`;
 
     const output = (
       await handleJJCommand(
@@ -953,7 +947,8 @@ export class JJRepository {
         throw new Error(
           "Separator found in a field value. This is not supported.",
         );
-      } else if (fields.length < templateFields.length) {
+      }
+      if (fields.length < templateFields.length) {
         throw new Error("Missing fields in the output.");
       }
       const ret: Show = {
@@ -1162,17 +1157,15 @@ export class JJRepository {
         ),
       );
     } catch (error) {
-      if (error instanceof Error) {
-        const match = error.message.match(/error:\s*([\s\S]+)$/i);
-        if (match) {
-          const errorMessage = match[1];
-          throw new Error(errorMessage);
-        } else {
-          throw error;
-        }
-      } else {
+      if (!(error instanceof Error)) {
         throw error;
       }
+      const match = error.message.match(/error:\s*([\s\S]+)$/i);
+      if (match) {
+        const errorMessage = match[1];
+        throw new Error(errorMessage);
+      }
+      throw error;
     }
   }
 
@@ -1336,7 +1329,7 @@ export class JJRepository {
       let fakeEditorOutputBuffer = "";
       const FAKEEDITOR_SENTINEL = "FAKEEDITOR_OUTPUT_END\n";
 
-      childProcess.stdout!.on("data", (data: Buffer) => {
+      childProcess.stdout?.on("data", (data: Buffer) => {
         fakeEditorOutputBuffer += data.toString();
 
         if (!fakeEditorOutputBuffer.includes(FAKEEDITOR_SENTINEL)) {
@@ -1359,7 +1352,7 @@ export class JJRepository {
         if (lines.length !== 5) {
           if (fakeEditorPID) {
             try {
-              process.kill(parseInt(fakeEditorPID), "SIGTERM");
+              process.kill(Number.parseInt(fakeEditorPID), "SIGTERM");
             } catch (killError) {
               logger.error(
                 `Failed to kill fakeeditor (PID: ${fakeEditorPID}) after validation error: ${killError instanceof Error ? killError : ""}`,
@@ -1381,7 +1374,7 @@ export class JJRepository {
         ) {
           if (fakeEditorPID) {
             try {
-              process.kill(parseInt(fakeEditorPID), "SIGTERM");
+              process.kill(Number.parseInt(fakeEditorPID), "SIGTERM");
             } catch (killError) {
               logger.error(
                 `Failed to kill fakeeditor (PID: ${fakeEditorPID}) after validation error: ${killError instanceof Error ? killError : ""}`,
@@ -1419,7 +1412,7 @@ export class JJRepository {
           .catch((error) => {
             if (fakeEditorPID) {
               try {
-                process.kill(parseInt(fakeEditorPID), "SIGTERM");
+                process.kill(Number.parseInt(fakeEditorPID), "SIGTERM");
               } catch (killError) {
                 logger.error(
                   `Failed to send SIGTERM to fakeeditor (PID: ${fakeEditorPID}) during error handling: ${killError instanceof Error ? killError : ""}`,
@@ -1427,12 +1420,12 @@ export class JJRepository {
               }
             }
             void cleanup();
-            reject(error); // eslint-disable-line @typescript-eslint/prefer-promise-reject-errors
+            reject(error);
           });
       });
 
       let errOutput = "";
-      childProcess.stderr!.on("data", (data: Buffer) => {
+      childProcess.stderr?.on("data", (data: Buffer) => {
         errOutput += data.toString();
       });
 
@@ -1458,10 +1451,10 @@ export class JJRepository {
   }
 
   async log(
-    rev: string = "::",
-    template: string = "builtin_log_compact",
-    limit: number = 50,
-    noGraph: boolean = false,
+    rev = "::",
+    template = "builtin_log_compact",
+    limit = 50,
+    noGraph = false,
   ) {
     return (
       await handleJJCommand(
@@ -1606,9 +1599,7 @@ export class JJRepository {
       "self.user()",
       "self.snapshot()",
     ];
-    const template =
-      templateFields.join(` ++ "${fieldSeparator}" ++ `) +
-      ` ++ "${operationSeparator}"`;
+    const template = `${templateFields.join(` ++ "${fieldSeparator}" ++ `)} ++ "${operationSeparator}"`;
 
     const output = (
       await handleJJCommand(
@@ -1640,7 +1631,8 @@ export class JJRepository {
         throw new Error(
           "Separator found in a field value. This is not supported.",
         );
-      } else if (results.length < templateFields.length) {
+      }
+      if (results.length < templateFields.length) {
         throw new Error("Missing fields in the output.");
       }
       const op: Operation = {
@@ -1730,7 +1722,7 @@ export class JJRepository {
       let fakeEditorOutputBuffer = "";
       const FAKEEDITOR_SENTINEL = "FAKEEDITOR_OUTPUT_END\n";
 
-      childProcess.stdout!.on("data", (data: Buffer) => {
+      childProcess.stdout?.on("data", (data: Buffer) => {
         fakeEditorOutputBuffer += data.toString();
 
         if (!fakeEditorOutputBuffer.includes(FAKEEDITOR_SENTINEL)) {
@@ -1746,7 +1738,7 @@ export class JJRepository {
       });
 
       const errOutput: Buffer[] = [];
-      childProcess.stderr!.on("data", (data: Buffer) => {
+      childProcess.stderr?.on("data", (data: Buffer) => {
         errOutput.push(data);
       });
 
@@ -1861,7 +1853,7 @@ export class JJRepository {
       return undefined;
     } finally {
       try {
-        process.kill(parseInt(fakeEditorPID), "SIGTERM");
+        process.kill(Number.parseInt(fakeEditorPID), "SIGTERM");
       } catch (killError) {
         logger.error(
           `Failed to kill fakeeditor (PID: ${fakeEditorPID}) in getDiffOriginal: ${killError instanceof Error ? killError : ""}`,
@@ -2066,7 +2058,6 @@ async function parseJJStatus(
       } else if ((await stripAnsiCodes(type)) === "Parent commit") {
         parentCommits.push(commitDetails);
       }
-      continue;
     }
   }
 
@@ -2103,17 +2094,17 @@ async function extractColoredRegions(input: string) {
       isColored = false;
     } else if (
       // standard foreground colors (30–37)
-      /\x1b\[3[0-7]m/.test(code) || // eslint-disable-line no-control-regex
+      /\x1b\[3[0-7]m/.test(code) ||
       // bright foreground (90–97)
-      /\x1b\[9[0-7]m/.test(code) || // eslint-disable-line no-control-regex
+      /\x1b\[9[0-7]m/.test(code) ||
       // 256-color foreground
-      /\x1b\[38;5;\d+m/.test(code) || // eslint-disable-line no-control-regex
+      /\x1b\[38;5;\d+m/.test(code) ||
       // 256-color background
-      /\x1b\[48;5;\d+m/.test(code) || // eslint-disable-line no-control-regex
+      /\x1b\[48;5;\d+m/.test(code) ||
       // truecolor fg
-      /\x1b\[38;2;\d+;\d+;\d+m/.test(code) || // eslint-disable-line no-control-regex
+      /\x1b\[38;2;\d+;\d+;\d+m/.test(code) ||
       // truecolor bg
-      /\x1b\[48;2;\d+;\d+;\d+m/.test(code) // eslint-disable-line no-control-regex
+      /\x1b\[48;2;\d+;\d+;\d+m/.test(code)
     ) {
       isColored = true;
     }

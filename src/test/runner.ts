@@ -1,4 +1,4 @@
-import path from "path";
+import path from "node:path";
 import Mocha from "mocha";
 
 export function run(
@@ -9,6 +9,11 @@ export function run(
     ui: "tdd",
     timeout: 30_000,
   });
+
+  const grep = process.env.TEST_GREP;
+  if (grep) {
+    mocha.grep(new RegExp(grep));
+  }
 
   // Path to the bundled file containing all tests
   const allTestsBundlePath = path.resolve(
