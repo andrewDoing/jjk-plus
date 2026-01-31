@@ -1,0 +1,16 @@
+# Shared jj configuration for jjk-plus contributors
+# Copy or symlink to .jj/repo/config.toml:
+#   cp .jj-config.toml .jj/repo/config.toml
+# Or:
+#   ln -sf ../../.jj-config.toml .jj/repo/config.toml
+#
+#:schema https://docs.jj-vcs.dev/latest/config-schema.json
+
+[revset-aliases]
+"trunk()" = "main@origin"
+
+[aliases]
+# Pre-push hooks: runs check-types, lint, and tests before pushing
+push = ["util", "exec", "--", "sh", "-c", "npm run check-types && npm run lint && npm test && jj git push \"$@\"", "--"]
+# Direct push without checks
+unsafe-push = ["git", "push"]

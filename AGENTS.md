@@ -15,6 +15,21 @@ For JJ command reference and best practices, see the skill at [.github/skills/jj
 > [!IMPORTANT]
 > Tests create a temporary repository by running `jj init --git`. If `jj` is not available, `npm test` will fail.
 
+### Shared JJ Config
+
+Copy the shared config to enable pre-push hooks that run checks before pushing:
+
+```bash
+cp .jj-config.toml .jj/repo/config.toml
+```
+
+This provides:
+
+| Command | Behavior |
+|---------|----------|
+| `jj push` | Runs `check-types`, `lint`, and `test` before pushing |
+| `jj unsafe-push` | Direct push without checks |
+
 ## Install dependencies
 
 ```bash
